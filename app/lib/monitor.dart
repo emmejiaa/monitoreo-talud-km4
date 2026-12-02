@@ -17,11 +17,10 @@ class Resultado {
 }
 
 class Punto {
-  const Punto(this.hora, this.dHumedad, this.dInclinacion, this.dDesplazamiento);
+  const Punto(this.hora, this.dHumedad, this.dInclinacion);
   final DateTime hora;
   final double dHumedad;
   final double? dInclinacion;
-  final double? dDesplazamiento;
 }
 
 enum TipoEvento { conexion, normal, amarilla, roja, base, ajuste }
@@ -178,8 +177,6 @@ class Monitor extends ChangeNotifier {
       if (l.dHumedad >= c.humedad.amarillo) 'humedad ${_signo(l.dHumedad, 1)} %',
       if (l.inclinometroOk && l.dInclinacion.abs() >= c.inclinacion.amarillo)
         'inclinación ${_signo(l.dInclinacion, 2)}°',
-      if (l.extensometroOk && l.dDesplazamiento.abs() >= c.desplazamiento.amarillo)
-        'desplazamiento ${_signo(l.dDesplazamiento, 2)} mm',
     ];
     return causas.isEmpty ? '' : ' — ${causas.join(', ')}';
   }
@@ -209,7 +206,6 @@ class Monitor extends ChangeNotifier {
     for (final (clave, nombre, unidad) in [
       ('hum', 'humedad', '%'),
       ('inc', 'inclinación', '°'),
-      ('dis', 'desplazamiento', 'mm'),
     ]) {
       final a = antes.limitesDe(clave), d = despues.limitesDe(clave);
       if (!a.igualA(d.amarillo, d.rojo)) {
@@ -257,7 +253,6 @@ class Monitor extends ChangeNotifier {
       ahora,
       l.dHumedad,
       l.inclinometroOk ? l.dInclinacion : null,
-      l.extensometroOk ? l.dDesplazamiento : null,
     ));
     while (historial.isNotEmpty && ahora.difference(historial.first.hora) > ventanaGrafica) {
       historial.removeAt(0);

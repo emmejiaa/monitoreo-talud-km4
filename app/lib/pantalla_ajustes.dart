@@ -15,7 +15,6 @@ class _Sensor {
 const _sensores = [
   _Sensor('hum', 'Humedad (cuánto sube)', '%', 100),
   _Sensor('inc', 'Inclinación', '°', 45),
-  _Sensor('dis', 'Desplazamiento', 'mm', 60),
 ];
 
 class PantallaAjustes extends StatefulWidget {
@@ -163,7 +162,7 @@ class _PantallaAjustesState extends State<PantallaAjustes> {
     final ok = await _confirmar(
       'Restaurar valores de fábrica',
       'La calibración vuelve a seco 800 / mojado 350 y los límites a los originales '
-          '(humedad 15/25 %, inclinación 2,5/5°, desplazamiento 3/6 mm).',
+          '(humedad 15/25 %, inclinación 2,5/5°).',
       'Restaurar',
     );
     if (!ok) return;

@@ -82,17 +82,9 @@ void main() {
     test('lee la línea JSON del Arduino', () {
       final l = Lectura.desdeLinea(lineaNormal)!;
       expect(l.humedad, 54.0);
-      expect(l.desplazamiento, 30.12);
       expect(l.alerta, 0);
       expect(l.inclinometroOk, false);
       expect(l.crudoHumedad, 557);
-      expect(l.crudoDesplazamiento, 513);
-    });
-
-    test('dis_ok: sin el campo (firmware viejo) cuenta como conectado', () {
-      expect(Lectura.desdeLinea(lineaNormal)!.extensometroOk, true);
-      final sinExt = lineaNormal.replaceFirst('"inc_ok":false', '"inc_ok":false,"dis_ok":false');
-      expect(Lectura.desdeLinea(sinExt)!.extensometroOk, false);
     });
 
     test('ignora mensajes de texto, líneas cortadas y la línea de ajustes', () {
@@ -115,7 +107,7 @@ void main() {
       expect(c.humMojado, 340);
       expect(c.humedad.igualA(15, 25), true);
       expect(c.limitesDe('inc').amarillo, 2.5);
-      expect(c.limitesDe('dis').rojo, 6);
+      expect(c.limitesDe('inc').rojo, 5);
       expect(Configuracion.desdeLinea(lineaNormal), isNull);
     });
   });
@@ -399,13 +391,8 @@ void main() {
     await t.pump();
     expect(find.text('Sensor de inclinación no conectado'), findsOneWidget);
 
-    enlace.lineasCtl.add(lineaNormal.replaceFirst('"inc_ok":false', '"inc_ok":false,"dis_ok":false'));
-    await t.pump();
-    expect(find.text('N/D'), findsNWidgets(2));
-    expect(find.text('crudo: 513'), findsNothing);
-    await t.tap(find.text('Desplaz.'));
-    await t.pump();
-    expect(find.text('Extensómetro no conectado'), findsOneWidget);
+    expect(find.text('DESPLAZAMIENTO'), findsNothing);
+    expect(find.text('Desplaz.'), findsNothing);
 
     await t.tap(find.byTooltip('Calibración y límites'));
     await t.pumpAndSettle();

@@ -33,9 +33,8 @@ class EnlaceSimulado implements Enlace {
 
   int _crudoHum = 557;
   int _baseCrudoHum = 557;
-  int _crudoDis = 513;
-  List<double> _actual = [54, 1.2, 30.12];
-  List<double> _base = [54, 1.2, 30.12];
+  List<double> _actual = [54, 1.2];
+  List<double> _base = [54, 1.2];
 
   @override
   Stream<String> get lineas => _lineas.stream;
@@ -62,9 +61,7 @@ class EnlaceSimulado implements Enlace {
     final l = _lluvia();
     final mov = max(0.0, l - 0.6) / 0.4;
     _crudoHum = (557 - 135 * l + _ruido(1.5)).round();
-    final dis = 30.12 + 7 * mov + _ruido(0.04);
-    _crudoDis = (dis / 60 * 1023).round();
-    _actual = [_humedad(_crudoHum), 1.2 + 5.5 * mov + _ruido(0.05), dis];
+    _actual = [_humedad(_crudoHum), 1.2 + 5.5 * mov + _ruido(0.05)];
   }
 
   int _nivelPorDelta(double d, String sensor) {
@@ -77,18 +74,14 @@ class EnlaceSimulado implements Enlace {
   void _enviarLectura() {
     _segundos++;
     _medir();
-    final [hum, inc, dis] = _actual;
-    final dHum = hum - _humedad(_baseCrudoHum), dInc = inc - _base[1], dDis = dis - _base[2];
-    final nivel = [
-      _nivelPorDelta(dHum, 'hum'),
-      _nivelPorDelta(dInc.abs(), 'inc'),
-      _nivelPorDelta(dDis.abs(), 'dis'),
-    ].reduce(max);
+    final [hum, inc] = _actual;
+    final dHum = hum - _humedad(_baseCrudoHum), dInc = inc - _base[1];
+    final nivel = max(_nivelPorDelta(dHum, 'hum'), _nivelPorDelta(dInc.abs(), 'inc'));
     String f(double v) => v.toStringAsFixed(2);
-    _lineas.add('{"hum":${f(hum)},"inc":${f(inc)},"dis":${f(dis)},'
-        '"dhum":${f(dHum)},"dinc":${f(dInc)},"ddis":${f(dDis)},'
-        '"a":$nivel,"inc_ok":true,"dis_ok":true,'
-        '"hum_raw":$_crudoHum,"dis_raw":$_crudoDis}');
+    _lineas.add('{"hum":${f(hum)},"inc":${f(inc)},"dis":0.00,'
+        '"dhum":${f(dHum)},"dinc":${f(dInc)},"ddis":0.00,'
+        '"a":$nivel,"inc_ok":true,"dis_ok":false,'
+        '"hum_raw":$_crudoHum,"dis_raw":0}');
   }
 
   String _config() {

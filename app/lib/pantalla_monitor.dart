@@ -61,16 +61,12 @@ class _PantallaMonitorState extends State<PantallaMonitor> {
 
   Widget _tarjetaGrafica(Monitor m) {
     final l = m.lectura;
-    final sinSensor = switch (_sensorGrafica) {
-      'inc' when l != null && !l.inclinometroOk => 'Sensor de inclinación no conectado',
-      'dis' when l != null && !l.extensometroOk => 'Extensómetro no conectado',
-      _ => null,
-    };
-    final (valor, texto) = switch (_sensorGrafica) {
-      'hum' => ((Punto p) => p.dHumedad, 'Cuánto subió la humedad respecto a la línea base (%)'),
-      'inc' => ((Punto p) => p.dInclinacion?.abs(), 'Cambio de inclinación respecto a la línea base (°)'),
-      _ => ((Punto p) => p.dDesplazamiento?.abs(), 'Desplazamiento respecto a la línea base (mm)'),
-    };
+    final sinSensor = _sensorGrafica == 'inc' && l != null && !l.inclinometroOk
+        ? 'Sensor de inclinación no conectado'
+        : null;
+    final (valor, texto) = _sensorGrafica == 'hum'
+        ? ((Punto p) => p.dHumedad, 'Cuánto subió la humedad respecto a la línea base (%)')
+        : ((Punto p) => p.dInclinacion?.abs(), 'Cambio de inclinación respecto a la línea base (°)');
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
@@ -98,7 +94,6 @@ class _PantallaMonitorState extends State<PantallaMonitor> {
                 segments: const [
                   ButtonSegment(value: 'hum', label: Text('Humedad')),
                   ButtonSegment(value: 'inc', label: Text('Inclinación')),
-                  ButtonSegment(value: 'dis', label: Text('Desplaz.')),
                 ],
                 selected: {_sensorGrafica},
                 onSelectionChanged: (s) => setState(() => _sensorGrafica = s.first),
@@ -238,26 +233,6 @@ class _PantallaMonitorState extends State<PantallaMonitor> {
                     valor: _num(l?.inclinacion, 2),
                     unidad: '°',
                     detalle: 'Δ ${_delta(l?.dInclinacion, 2)} °',
-                    vigente: vigente,
-                  ),
-                const SizedBox(height: 10),
-                if (l != null && !l.extensometroOk)
-                  const TarjetaSensor(
-                    titulo: 'Desplazamiento',
-                    icono: Icons.straighten,
-                    valor: 'N/D',
-                    unidad: '',
-                    detalle: 'Sensor no conectado',
-                    vigente: false,
-                  )
-                else
-                  TarjetaSensor(
-                    titulo: 'Desplazamiento',
-                    icono: Icons.straighten,
-                    valor: _num(l?.desplazamiento, 2),
-                    unidad: 'mm',
-                    detalle: 'Δ ${_delta(l?.dDesplazamiento, 2)} mm',
-                    crudo: l?.crudoDesplazamiento,
                     vigente: vigente,
                   ),
                 const SizedBox(height: 10),

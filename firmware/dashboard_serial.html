@@ -157,12 +157,6 @@
       <span class="valor" id="inclinacion">--</span><span class="unidad">°</span>
       <div class="delta" id="dinc">Δ -- °</div>
     </div>
-    <div class="card" id="cardDis">
-      <h3>Desplazamiento</h3>
-      <span class="valor" id="desplazamiento">--</span><span class="unidad">mm</span>
-      <div class="delta" id="ddis">Δ -- mm</div>
-      <div class="crudo" id="draw">lectura cruda: --</div>
-    </div>
   </div>
 
   <div class="card grafica">
@@ -171,7 +165,6 @@
       <div class="segmentos" id="segmentos">
         <button class="activo" data-sensor="hum" onclick="elegirGrafica('hum')">Humedad</button>
         <button data-sensor="inc" onclick="elegirGrafica('inc')">Inclinación</button>
-        <button data-sensor="dis" onclick="elegirGrafica('dis')">Desplazamiento</button>
       </div>
     </div>
     <canvas id="grafica"></canvas>
@@ -251,11 +244,10 @@
   ];
   const SPP = '00001101-0000-1000-8000-00805f9b34fb';
   const NOMBRE = { usb: 'USB', bt: 'Bluetooth', sim: 'simulador' };
-  const FABRICA = { humSeco: 800, humMojado: 350, hum: [15, 25], inc: [2.5, 5], dis: [3, 6] };
+  const FABRICA = { humSeco: 800, humMojado: 350, hum: [15, 25], inc: [2.5, 5] };
   const SENSORES = [
     { clave: 'hum', nombre: 'Humedad (cuánto sube)', unidad: '%', maximo: 100 },
     { clave: 'inc', nombre: 'Inclinación', unidad: '°', maximo: 45 },
-    { clave: 'dis', nombre: 'Desplazamiento', unidad: 'mm', maximo: 60 },
   ];
   const VENTANA_MS = 3 * 60 * 1000;
   const COLOR = { verde: '#2E7D4F', amarillo: '#E5A000', rojo: '#D64545', azul: '#1F4F70', gris: '#7D8A94' };
@@ -398,18 +390,6 @@
     $('humedad').textContent = d.hum.toFixed(1);
     $('dhum').textContent = 'Δ ' + signo(d.dhum, 1) + ' %';
 
-    const disOk = d.dis_ok !== false;
-    $('cardDis').classList.toggle('off', !disOk);
-    if (disOk) {
-      $('desplazamiento').textContent = d.dis.toFixed(2);
-      $('ddis').textContent = 'Δ ' + signo(d.ddis, 2) + ' mm';
-      $('draw').textContent = 'lectura cruda: ' + d.dis_raw;
-    } else {
-      $('desplazamiento').textContent = 'N/D';
-      $('ddis').textContent = 'sensor no conectado';
-      $('draw').textContent = 'lectura cruda: --';
-    }
-
     const cardInc = $('cardInc');
     if (d.inc_ok) {
       $('inclinacion').textContent = d.inc.toFixed(2);
@@ -428,7 +408,6 @@
       t: ultimoDato,
       hum: d.dhum,
       inc: d.inc_ok ? Math.abs(d.dinc) : null,
-      dis: disOk ? Math.abs(d.ddis) : null,
     });
     while (historial.length && ultimoDato - historial[0].t > VENTANA_MS) historial.shift();
     registrarNivel(d);
@@ -447,7 +426,7 @@
       const c = JSON.parse(linea);
       return {
         humSeco: c.hum_seco, humMojado: c.hum_mojado,
-        hum: [c.hum_am, c.hum_ro], inc: [c.inc_am, c.inc_ro], dis: [c.dis_am, c.dis_ro],
+        hum: [c.hum_am, c.hum_ro], inc: [c.inc_am, c.inc_ro],
       };
     } catch (e) {
       return null;
@@ -478,7 +457,7 @@
       let d = null;
       try { d = JSON.parse(linea.replace(/:\s*-?(nan|inf|ovf)\b/g, ':null')); } catch (e) { /* línea incompleta */ }
       if (d && [0, 1, 2].includes(d.a)) {
-        for (const k of ['hum', 'inc', 'dis', 'dhum', 'dinc', 'ddis']) if (typeof d[k] !== 'number') d[k] = 0;
+        for (const k of ['hum', 'inc', 'dhum', 'dinc']) if (typeof d[k] !== 'number') d[k] = 0;
         mostrar(d);
         return;
       }
@@ -503,7 +482,6 @@
     const lista = [];
     if (d.dhum >= c.hum[0]) lista.push('humedad ' + signo(d.dhum, 1) + ' %');
     if (d.inc_ok && Math.abs(d.dinc) >= c.inc[0]) lista.push('inclinación ' + signo(d.dinc, 2) + '°');
-    if (d.dis_ok !== false && Math.abs(d.ddis) >= c.dis[0]) lista.push('desplazamiento ' + signo(d.ddis, 2) + ' mm');
     return lista.length ? ' — ' + lista.join(', ') : '';
   }
 
@@ -520,7 +498,7 @@
   function registrarCambiosConfig(a, b) {
     if (a.humSeco !== b.humSeco) registrar('ajuste', `Calibración: seco ${a.humSeco} → ${b.humSeco}`);
     if (a.humMojado !== b.humMojado) registrar('ajuste', `Calibración: mojado ${a.humMojado} → ${b.humMojado}`);
-    for (const s of [['hum', 'humedad', '%'], ['inc', 'inclinación', '°'], ['dis', 'desplazamiento', 'mm']]) {
+    for (const s of [['hum', 'humedad', '%'], ['inc', 'inclinación', '°']]) {
       const [k, nombre, u] = s;
       if (Math.abs(a[k][0] - b[k][0]) > 0.005 || Math.abs(a[k][1] - b[k][1]) > 0.005) {
         registrar('ajuste', `Límites de ${nombre}: ${corto(a[k][0])}/${corto(a[k][1])} → ${corto(b[k][0])}/${corto(b[k][1])} ${u}`);
@@ -559,7 +537,6 @@
   const PIE_GRAFICA = {
     hum: 'Cuánto subió la humedad respecto a la línea base (%)',
     inc: 'Cambio de inclinación respecto a la línea base (°)',
-    dis: 'Desplazamiento respecto a la línea base (mm)',
   };
 
   function elegirGrafica(s) {
@@ -580,15 +557,11 @@
     g.font = '10px -apple-system, "Segoe UI", sans-serif';
     $('pieGrafica').textContent = PIE_GRAFICA[sensorGrafica];
 
-    const sinSensor = ultimaLectura &&
-      ((sensorGrafica === 'inc' && !ultimaLectura.inc_ok) ||
-       (sensorGrafica === 'dis' && ultimaLectura.dis_ok === false));
-    if (sinSensor) {
+    if (sensorGrafica === 'inc' && ultimaLectura && !ultimaLectura.inc_ok) {
       g.fillStyle = '#6B7780';
       g.font = '13px -apple-system, "Segoe UI", sans-serif';
       g.textAlign = 'center';
-      g.fillText(sensorGrafica === 'inc' ? 'Sensor de inclinación no conectado' : 'Extensómetro no conectado',
-        ancho / 2, alto / 2);
+      g.fillText('Sensor de inclinación no conectado', ancho / 2, alto / 2);
       return;
     }
 
@@ -657,7 +630,7 @@
   window.addEventListener('resize', dibujarGrafica);
 
   // ---------- Calibración y límites ----------
-  const editado = { hum: false, inc: false, dis: false };
+  const editado = { hum: false, inc: false };
 
   function construirLimites() {
     const cont = $('limites');
@@ -813,7 +786,7 @@
 
   function restaurarFabrica() {
     if (!confirm('Restaurar valores de fábrica: la calibración vuelve a seco 800 / mojado 350 y los límites a ' +
-      'humedad 15/25 %, inclinación 2,5/5° y desplazamiento 3/6 mm. ¿Continuar?')) return;
+      'humedad 15/25 % e inclinación 2,5/5°. ¿Continuar?')) return;
     for (const s of SENSORES) {
       editado[s.clave] = false;
       $('err_' + s.clave).hidden = true;
@@ -1030,7 +1003,7 @@
   function crearSimulador() {
     const s = {
       seco: 800, mojado: 350, lim: { hum: [15, 25], inc: [2.5, 5], dis: [3, 6] },
-      segundos: 0, crudoHum: 557, crudoDis: 513, actual: [54, 1.2, 30.12], base: [54, 1.2, 30.12],
+      segundos: 0, crudoHum: 557, actual: [54, 1.2], base: [54, 1.2],
       timers: [],
     };
     const ruido = (a) => (Math.random() * 2 - 1) * a;
@@ -1046,9 +1019,7 @@
     const medir = () => {
       const l = lluvia(), mov = Math.max(0, l - 0.6) / 0.4;
       s.crudoHum = Math.round(557 - 135 * l + ruido(1.5));
-      const dis = 30.12 + 7 * mov + ruido(0.04);
-      s.crudoDis = Math.round(dis / 60 * 1023);
-      s.actual = [humedad(s.crudoHum), 1.2 + 5.5 * mov + ruido(0.05), dis];
+      s.actual = [humedad(s.crudoHum), 1.2 + 5.5 * mov + ruido(0.05)];
     };
     const nivel = (d, k) => (d >= s.lim[k][1] ? 2 : d >= s.lim[k][0] ? 1 : 0);
     const decir = (l) => s.timers.push(setTimeout(() => procesarLinea(l), 150));
@@ -1061,13 +1032,13 @@
     const enviarLectura = () => {
       s.segundos++;
       medir();
-      const [hum, inc, dis] = s.actual;
-      const dh = hum - humedad(s.baseCrudoHum), di = Math.abs(inc - s.base[1]), dd = dis - s.base[2];
-      const a = Math.max(nivel(dh, 'hum'), nivel(di, 'inc'), nivel(Math.abs(dd), 'dis'));
+      const [hum, inc] = s.actual;
+      const dh = hum - humedad(s.baseCrudoHum), di = Math.abs(inc - s.base[1]);
+      const a = Math.max(nivel(dh, 'hum'), nivel(di, 'inc'));
       const f = (v) => Number(v.toFixed(2));
       procesarLinea(JSON.stringify({
-        hum: f(hum), inc: f(inc), dis: f(dis), dhum: f(dh), dinc: f(di), ddis: f(dd),
-        a, inc_ok: true, dis_ok: true, hum_raw: s.crudoHum, dis_raw: s.crudoDis,
+        hum: f(hum), inc: f(inc), dis: 0, dhum: f(dh), dinc: f(di), ddis: 0,
+        a, inc_ok: true, dis_ok: false, hum_raw: s.crudoHum, dis_raw: 0,
       }));
     };
     s.iniciar = () => {

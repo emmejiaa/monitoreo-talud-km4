@@ -43,7 +43,9 @@ Son los valores de fábrica. Se pueden cambiar desde la app o el dashboard sin r
 
 El MPU6050 se lee directo por I2C, sin librerías, así que también funciona con los GY-521 clon que la librería de Adafruit rechaza. Es opcional: si no está conectado, el firmware sigue funcionando, la inclinación aparece como "N/D" y, si se conecta después o se suelta un cable, se detecta solo en unos segundos.
 
-El extensómetro también es opcional. Un pin analógico sin nada conectado no lee 0 sino valores al azar, así que el firmware revisa en cada lectura si en A1 hay un potenciómetro (con la resistencia interna de pull-up). Si no lo hay, muestra "N/D" en vez de un desplazamiento falso y no da alerta por ese sensor.
+El extensómetro también es opcional. Un pin analógico sin nada conectado no lee 0 sino valores al azar, así que el firmware revisa en cada lectura si en A1 hay un potenciómetro (con la resistencia interna de pull-up). Si no lo hay, marca `dis_ok:false` y no da alerta por ese sensor.
+
+El prototipo final trabaja solo con humedad e inclinación: el dashboard y la app no muestran el desplazamiento ni sus límites. El firmware lo sigue soportando por si se vuelve a conectar un extensómetro.
 
 ## Firmware
 
