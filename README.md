@@ -1,6 +1,6 @@
 # Monitoreo del talud — Km 4 Autopista Medellín–Bogotá
 
-Prototipo de bajo costo para vigilar el riesgo de deslizamiento en el talud del Km 4. Mide humedad del suelo, inclinación y desplazamiento, compara cada valor contra una **línea base** y da alerta verde, amarilla o roja en LEDs, en un dashboard en la laptop y en una app Android.
+Prototipo de bajo costo para vigilar el riesgo de deslizamiento en el talud del Km 4. Mide humedad del suelo, inclinación y desplazamiento, compara cada valor contra una **línea base** y da alerta verde, amarilla o roja en LEDs y un buzzer, en un dashboard en la laptop y en una app Android.
 
 Proyecto Integrado en Ingeniería (Seminario 3) — Universidad Nacional de Colombia, Facultad de Minas, 2026-2.
 
@@ -11,7 +11,7 @@ Proyecto Integrado en Ingeniería (Seminario 3) — Universidad Nacional de Colo
  Extensómetro ──────┼─► Arduino UNO ──USB──────► Dashboard en la laptop (Chrome/Edge)
  MPU6050 ───────────┘        │
                              ├──HC-05 (Bluetooth)─► App Android
-                             └──► LEDs verde / amarillo / rojo
+                             └──► LEDs verde / amarillo / rojo y buzzer
 ```
 
 Las alertas no dependen del valor absoluto sino de **cuánto cambió cada sensor desde la línea base** (la lectura tomada al encender o al pulsar "Reiniciar línea base"):
@@ -39,11 +39,14 @@ Son los valores de fábrica. Se pueden cambiar desde la app o el dashboard sin r
 | Extensómetro (potenciómetro lineal, 60 mm) | A1 |
 | MPU6050 / GY-521 | SDA → A4, SCL → A5, VCC → 5V |
 | LED verde / amarillo / rojo | 5 / 3 / 4 |
+| Buzzer (pasivo o activo) | + → 8, − → GND |
 | HC-05 | TXD → 10, RXD → 11 (con divisor 1 kΩ + 2 kΩ) |
 
 El MPU6050 se lee directo por I2C, sin librerías, así que también funciona con los GY-521 clon que la librería de Adafruit rechaza. Es opcional: si no está conectado, el firmware sigue funcionando, la inclinación aparece como "N/D" y, si se conecta después o se suelta un cable, se detecta solo en unos segundos.
 
 El extensómetro también es opcional. Un pin analógico sin nada conectado no lee 0 sino valores al azar, así que el firmware revisa en cada lectura si en A1 hay un potenciómetro (con la resistencia interna de pull-up). Si no lo hay, marca `dis_ok:false` y no da alerta por ese sensor.
+
+El buzzer es la alarma local y no suena de forma continua: da un pitido corto al pasar a amarilla, tres al pasar a roja y uno cada 10 s mientras siga en roja. Si una lectura oscila en el borde de un límite, no repite el aviso antes de 10 s, y al reiniciar la línea base se calla.
 
 El prototipo final trabaja solo con humedad e inclinación: el dashboard y la app no muestran el desplazamiento ni sus límites. El firmware lo sigue soportando por si se vuelve a conectar un extensómetro.
 

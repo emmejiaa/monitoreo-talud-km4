@@ -9,6 +9,8 @@
 //   umb hum|inc|dis <amarilla> <roja>
 //   fabrica                    vuelve a los valores por defecto
 // La calibración y los límites quedan guardados en la EEPROM.
+// Alarma local en el buzzer (pin 8): pitidos cortos al subir de nivel, uno en
+// amarilla y tres en roja, y uno cada 10 s mientras siga en roja.
 
 #include <SoftwareSerial.h>
 #include <Wire.h>
@@ -22,6 +24,7 @@ const int PIN_EXTENSOMETRO = A1;
 const int PIN_LED_VERDE    = 5;
 const int PIN_LED_AMARILLO = 3;
 const int PIN_LED_ROJO     = 4;
+const int PIN_BUZZER       = 8;
 // MPU6050 por I2C: SDA = A4, SCL = A5
 
 const float EXT_RECORRIDO_MM = 60.0;
@@ -46,6 +49,12 @@ const unsigned long INTERVALO_ENVIO_USB_MS = 400;
 const unsigned long INTERVALO_ENVIO_BT_MS  = 1000;
 const unsigned long PAUSA_BT_TRAS_RX_MS    = 300;
 const unsigned long TIMEOUT_COMANDO_MS     = 300;
+
+// Tono grave y corto para que no sea molesto; sirve con buzzer pasivo o activo
+const unsigned int BUZZER_HZ               = 1200;
+const unsigned long PITIDO_MS              = 120;
+const unsigned long PAUSA_PITIDO_MS        = 150;
+const unsigned long REPETIR_AVISO_MS       = 10000;
 
 struct Config {
   uint16_t marca;
@@ -96,6 +105,12 @@ struct LectorComandos {
 LectorComandos lectorUsb = {{0}, 0, false, 0};
 LectorComandos lectorBt  = {{0}, 0, false, 0};
 unsigned long ultimoRxBt = 0;
+
+byte pitidosPendientes = 0;
+unsigned long proximoPitido = 0;
+unsigned long finPitidos = 0;
+int nivelAvisado = 0;
+unsigned long ultimoAviso = 0;
 
 bool calibracionValida(int seco, int mojado) {
   return seco >= 0 && seco <= 1023 && mojado >= 0 && mojado <= 1023 &&
@@ -331,6 +346,42 @@ void actualizarSalidas(int nivel) {
   digitalWrite(PIN_LED_ROJO,     nivel == 2 ? HIGH : LOW);
 }
 
+void pitar(byte veces) {
+  pitidosPendientes = veces;
+  proximoPitido = millis();
+  finPitidos = millis() + veces * (PITIDO_MS + PAUSA_PITIDO_MS);
+}
+
+void atenderBuzzer() {
+  if (pitidosPendientes == 0 || (long)(millis() - proximoPitido) < 0) return;
+  tone(PIN_BUZZER, BUZZER_HZ, PITIDO_MS);
+  pitidosPendientes--;
+  proximoPitido = millis() + PITIDO_MS + PAUSA_PITIDO_MS;
+}
+
+// tone() se distorsiona mientras SoftwareSerial transmite, así que el envío
+// por Bluetooth espera a que terminen los pitidos
+bool buzzerSonando() {
+  return (long)(millis() - finPitidos) < 0;
+}
+
+// Si el valor oscila en el borde de un límite, no repite el aviso de ese
+// nivel antes de 10 s
+void alarmaLocal(int nivel) {
+  unsigned long ahora = millis();
+  bool pasoElTiempo = ahora - ultimoAviso >= REPETIR_AVISO_MS;
+  if (nivel > nivelAvisado) {
+    pitar(nivel == 2 ? 3 : 1);
+  } else if (nivel == 2 && pasoElTiempo) {
+    pitar(1);
+  } else {
+    if (nivel < nivelAvisado && pasoElTiempo) nivelAvisado = nivel;
+    return;
+  }
+  nivelAvisado = nivel;
+  ultimoAviso = ahora;
+}
+
 // Una línea JSON por envío; se imprime por partes para no usar String
 // (el UNO solo tiene 2 KB de RAM)
 void enviarDatos(Stream &out) {
@@ -403,6 +454,8 @@ void tomarLineaBase() {
 
 void reiniciarLineaBase() {
   tomarLineaBase();
+  pitidosPendientes = 0;
+  nivelAvisado = 0;
   avisar(F(">> Linea base reiniciada"));
 }
 
@@ -591,6 +644,7 @@ void setup() {
   digitalWrite(PIN_LED_VERDE,    HIGH);
   digitalWrite(PIN_LED_AMARILLO, LOW);
   digitalWrite(PIN_LED_ROJO,     LOW);
+  pinMode(PIN_BUZZER, OUTPUT);
 
   if (cargarConfig()) {
     avisar(F("[OK] Ajustes cargados de la EEPROM"));
@@ -634,7 +688,9 @@ void loop() {
     leerSensores();
     nivelAlerta = calcularNivelAlerta();
     actualizarSalidas(nivelAlerta);
+    alarmaLocal(nivelAlerta);
   }
+  atenderBuzzer();
 
   static unsigned long ultimoEnvioUsb = 0;
   if (millis() - ultimoEnvioUsb >= INTERVALO_ENVIO_USB_MS) {
@@ -644,7 +700,7 @@ void loop() {
 
   static unsigned long ultimoEnvioBt = 0;
   if (millis() - ultimoEnvioBt >= INTERVALO_ENVIO_BT_MS &&
-      millis() - ultimoRxBt >= PAUSA_BT_TRAS_RX_MS) {
+      millis() - ultimoRxBt >= PAUSA_BT_TRAS_RX_MS && !buzzerSonando()) {
     ultimoEnvioBt = millis();
     enviarDatos(bluetooth);
   }
