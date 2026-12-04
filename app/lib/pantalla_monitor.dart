@@ -167,7 +167,7 @@ class _PantallaMonitorState extends State<PantallaMonitor> {
                 onPressed: _abrirBitacora,
               ),
               IconButton(
-                tooltip: 'Calibración y límites',
+                tooltip: 'Ajustes',
                 icon: const Icon(Icons.tune),
                 onPressed: _abrirAjustes,
               ),

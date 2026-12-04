@@ -7,8 +7,10 @@
 //   cal seco | cal mojado      toma la lectura actual del sensor de humedad
 //   cal <seco> <mojado>        fija la calibración a mano
 //   umb hum|inc|dis <amarilla> <roja>
+//   buz <hz> <ms>              tono y duración del pitido (hz 0 = silencio)
+//   buz prueba [<hz> <ms>]     pita una vez, sin guardar
 //   fabrica                    vuelve a los valores por defecto
-// La calibración y los límites quedan guardados en la EEPROM.
+// La calibración, los límites y el buzzer quedan guardados en la EEPROM.
 // Alarma local en el buzzer (pin 8): pitidos cortos al subir de nivel, uno en
 // amarilla y tres en roja, y uno cada 10 s mientras siga en roja.
 
@@ -50,9 +52,6 @@ const unsigned long INTERVALO_ENVIO_BT_MS  = 1000;
 const unsigned long PAUSA_BT_TRAS_RX_MS    = 300;
 const unsigned long TIMEOUT_COMANDO_MS     = 300;
 
-// Tono grave y corto para que no sea molesto; sirve con buzzer pasivo o activo
-const unsigned int BUZZER_HZ               = 1200;
-const unsigned long PITIDO_MS              = 120;
 const unsigned long PAUSA_PITIDO_MS        = 150;
 const unsigned long REPETIR_AVISO_MS       = 10000;
 
@@ -68,6 +67,21 @@ struct Config {
 const uint16_t MARCA_CONFIG = 0x4B34;
 const Config CONFIG_FABRICA = {MARCA_CONFIG, 800, 350, 15.0, 25.0, 2.5, 5.0, 3.0, 6.0};
 Config cfg;
+
+// El buzzer va en otra parte de la EEPROM para no invalidar la calibración y
+// los límites que ya estaban guardados. Un tono más alto suena más fuerte,
+// hasta unos 2500 Hz en un buzzer pasivo.
+struct ConfigBuzzer {
+  uint16_t marca;
+  uint16_t hz;
+  uint16_t ms;
+};
+
+const int DIR_CONFIG_BUZZER = 64;
+static_assert(sizeof(Config) <= DIR_CONFIG_BUZZER, "Config pisa el buzzer en la EEPROM");
+const uint16_t MARCA_BUZZER = 0x425A;
+const ConfigBuzzer BUZZER_FABRICA = {MARCA_BUZZER, 1200, 120};
+ConfigBuzzer buz;
 
 struct Lectura {
   float humedad;
@@ -121,6 +135,10 @@ bool limitesValidos(float amarillo, float rojo, float maximo) {
   return amarillo > 0 && rojo > amarillo && rojo <= maximo;
 }
 
+bool buzzerValido(long hz, long ms) {
+  return (hz == 0 || (hz >= 200 && hz <= 5000)) && ms >= 30 && ms <= 500;
+}
+
 bool configValida(const Config &c) {
   return c.marca == MARCA_CONFIG &&
          calibracionValida(c.humSeco, c.humMojado) &&
@@ -130,6 +148,8 @@ bool configValida(const Config &c) {
 }
 
 bool cargarConfig() {
+  EEPROM.get(DIR_CONFIG_BUZZER, buz);
+  if (buz.marca != MARCA_BUZZER || !buzzerValido(buz.hz, buz.ms)) buz = BUZZER_FABRICA;
   EEPROM.get(0, cfg);
   if (configValida(cfg)) return true;
   cfg = CONFIG_FABRICA;
@@ -138,6 +158,10 @@ bool cargarConfig() {
 
 void guardarConfig() {
   EEPROM.put(0, cfg);
+}
+
+void guardarBuzzer() {
+  EEPROM.put(DIR_CONFIG_BUZZER, buz);
 }
 
 int leerPromedio(int pin, int muestras) {
@@ -347,16 +371,17 @@ void actualizarSalidas(int nivel) {
 }
 
 void pitar(byte veces) {
+  if (buz.hz == 0) return;
   pitidosPendientes = veces;
   proximoPitido = millis();
-  finPitidos = millis() + veces * (PITIDO_MS + PAUSA_PITIDO_MS);
+  finPitidos = millis() + veces * (buz.ms + PAUSA_PITIDO_MS);
 }
 
 void atenderBuzzer() {
   if (pitidosPendientes == 0 || (long)(millis() - proximoPitido) < 0) return;
-  tone(PIN_BUZZER, BUZZER_HZ, PITIDO_MS);
+  if (buz.hz > 0) tone(PIN_BUZZER, buz.hz, buz.ms);
   pitidosPendientes--;
-  proximoPitido = millis() + PITIDO_MS + PAUSA_PITIDO_MS;
+  proximoPitido = millis() + buz.ms + PAUSA_PITIDO_MS;
 }
 
 // tone() se distorsiona mientras SoftwareSerial transmite, así que el envío
@@ -408,6 +433,8 @@ void imprimirConfig(Stream &out) {
   out.print(F(",\"inc_ro\":"));             out.print(cfg.incRojo, 2);
   out.print(F(",\"dis_am\":"));             out.print(cfg.disAmarillo, 2);
   out.print(F(",\"dis_ro\":"));             out.print(cfg.disRojo, 2);
+  out.print(F(",\"buz_hz\":"));             out.print((long)buz.hz);
+  out.print(F(",\"buz_ms\":"));             out.print((long)buz.ms);
   out.println(F("}"));
 }
 
@@ -533,6 +560,39 @@ void comandoUmb() {
   enviarConfig();
 }
 
+void comandoBuz() {
+  char *a = strtok(NULL, " ");
+  bool prueba = a != NULL && strcmp(a, "prueba") == 0;
+  if (prueba) a = strtok(NULL, " ");
+  float hz = buz.hz, ms = buz.ms;
+  bool ok = (prueba && a == NULL) ||
+            (aNumero(a, hz) && aNumero(strtok(NULL, " "), ms) && strtok(NULL, " ") == NULL);
+  if (!ok) {
+    avisar(F(">> Error: use buz <hz> <ms> o buz prueba"));
+    return;
+  }
+  long h = round(hz), m = round(ms);
+  if (!buzzerValido(h, m)) {
+    avisar(F(">> Error: tono 0 o 200-5000 Hz y duracion 30-500 ms"));
+    return;
+  }
+  if (prueba) {
+    // Se responde antes de pitar: SoftwareSerial distorsiona el tono
+    avisar(F(">> Probando buzzer"));
+    if (h > 0) {
+      pitidosPendientes = 0;
+      tone(PIN_BUZZER, h, m);
+      finPitidos = millis() + m;
+    }
+    return;
+  }
+  buz.hz = h;
+  buz.ms = m;
+  guardarBuzzer();
+  avisar(F(">> Buzzer guardado"));
+  enviarConfig();
+}
+
 void ejecutarComando(char *linea) {
   char *cmd = strtok(linea, " ");
   if (cmd == NULL) return;
@@ -544,9 +604,13 @@ void ejecutarComando(char *linea) {
     comandoCal();
   } else if (strcmp(cmd, "umb") == 0) {
     comandoUmb();
+  } else if (strcmp(cmd, "buz") == 0) {
+    comandoBuz();
   } else if (strcmp(cmd, "fabrica") == 0) {
     cfg = CONFIG_FABRICA;
+    buz = BUZZER_FABRICA;
     guardarConfig();
+    guardarBuzzer();
     avisar(F(">> Valores de fabrica restaurados"));
     aplicarCalibracion();
     enviarConfig();

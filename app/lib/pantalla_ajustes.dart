@@ -33,6 +33,9 @@ class _PantallaAjustesState extends State<PantallaAjustes> {
   final _errores = <String, String?>{};
   Configuracion? _cfgMostrada;
   bool _leyendo = false;
+  double _tono = 1200, _duracion = 120;
+  bool _silencio = false;
+  bool _buzEditado = false;
 
   Monitor get _m => widget.monitor;
 
@@ -68,6 +71,12 @@ class _PantallaAjustesState extends State<PantallaAjustes> {
       final l = c.limitesDe(s.clave);
       _amarillo[s.clave]!.text = _fmt(l.amarillo);
       _rojo[s.clave]!.text = _fmt(l.rojo);
+    }
+    final b = c.buzzer;
+    if (b != null && !_buzEditado) {
+      _silencio = b.silenciado;
+      if (!b.silenciado) _tono = b.hz.toDouble();
+      _duracion = b.ms.toDouble();
     }
   }
 
@@ -158,17 +167,40 @@ class _PantallaAjustesState extends State<PantallaAjustes> {
     _avisar(const Resultado(true, 'Límites guardados en el Arduino'));
   }
 
+  Buzzer get _buzzerElegido => Buzzer(_silencio ? 0 : _tono.round(), _duracion.round());
+
+  Future<void> _probarBuzzer() async {
+    final r = await _m.probarBuzzer(_buzzerElegido);
+    if (!r.ok) _avisar(r);
+  }
+
+  Future<void> _guardarBuzzer() async {
+    final b = _buzzerElegido;
+    if (_m.config?.buzzer == b) {
+      _avisar(const Resultado(true, 'No hay cambios para guardar'));
+      return;
+    }
+    final r = await _m.cambiarBuzzer(b);
+    if (r.ok) {
+      _buzEditado = false;
+      _cfgMostrada = null;
+      _sincronizar();
+    }
+    _avisar(r);
+  }
+
   Future<void> _fabrica() async {
     final ok = await _confirmar(
       'Restaurar valores de fábrica',
-      'La calibración vuelve a seco 800 / mojado 350 y los límites a los originales '
-          '(humedad 15/25 %, inclinación 2,5/5°).',
+      'La calibración vuelve a seco 800 / mojado 350, los límites a los originales '
+          '(humedad 15/25 %, inclinación 2,5/5°) y el buzzer a 1200 Hz.',
       'Restaurar',
     );
     if (!ok) return;
     for (final s in _sensores) {
       _editado[s.clave] = false;
     }
+    _buzEditado = false;
     _errores.clear();
     _avisar(await _m.restaurarFabrica());
   }
@@ -182,7 +214,7 @@ class _PantallaAjustesState extends State<PantallaAjustes> {
         final habilitado = _m.conectado && !_m.ocupado && c != null;
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Calibración y límites'),
+            title: const Text('Ajustes'),
             bottom: _m.ocupado
                 ? const PreferredSize(
                     preferredSize: Size.fromHeight(3),
@@ -212,6 +244,8 @@ class _PantallaAjustesState extends State<PantallaAjustes> {
                 _tarjetaCalibracion(c, habilitado),
                 const SizedBox(height: 12),
                 _tarjetaLimites(habilitado),
+                const SizedBox(height: 12),
+                _tarjetaBuzzer(c, habilitado),
                 const SizedBox(height: 12),
                 TextButton.icon(
                   onPressed: habilitado ? _fabrica : null,
@@ -343,6 +377,96 @@ class _PantallaAjustesState extends State<PantallaAjustes> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _tarjetaBuzzer(Configuracion? c, bool habilitado) {
+    final soportado = c?.buzzer != null;
+    final ajustable = soportado && !_silencio;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _Titulo('Buzzer (alarma local)'),
+            const SizedBox(height: 4),
+            Text(
+              c != null && !soportado
+                  ? 'El Arduino tiene un firmware sin este ajuste. Cargue el firmware nuevo.'
+                  : 'Un tono más alto suena más fuerte, hasta unos 2500 Hz. Pruébelo antes de guardar.',
+              style: const TextStyle(fontSize: 13, color: Colores.textoSuave),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Silenciar el buzzer'),
+              value: _silencio,
+              onChanged: soportado
+                  ? (v) => setState(() {
+                        _silencio = v;
+                        _buzEditado = true;
+                      })
+                  : null,
+            ),
+            _deslizador('Tono', '${_tono.round()} Hz', _tono, Buzzer.tonoMin, Buzzer.tonoMax, 100,
+                ajustable, (v) => _tono = v),
+            _deslizador('Duración de cada pitido', '${_duracion.round()} ms', _duracion,
+                Buzzer.duracionMin, Buzzer.duracionMax, 10, ajustable, (v) => _duracion = v),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: habilitado && ajustable ? _probarBuzzer : null,
+                    icon: const Icon(Icons.volume_up_outlined),
+                    label: const Text('Probar'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: habilitado && soportado ? _guardarBuzzer : null,
+                    icon: const Icon(Icons.save_outlined),
+                    label: const Text('Guardar'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _deslizador(String nombre, String valor, double v, int min, int max, int paso, bool activo,
+      void Function(double) cambiar) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(nombre, style: const TextStyle(fontWeight: FontWeight.w600))),
+            Text(valor,
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: activo ? Colores.primario : Colores.textoSuave,
+                )),
+          ],
+        ),
+        Slider(
+          value: v.clamp(min.toDouble(), max.toDouble()),
+          min: min.toDouble(),
+          max: max.toDouble(),
+          divisions: (max - min) ~/ paso,
+          label: valor,
+          onChanged: activo
+              ? (x) => setState(() {
+                    cambiar(x);
+                    _buzEditado = true;
+                  })
+              : null,
+        ),
+      ],
     );
   }
 

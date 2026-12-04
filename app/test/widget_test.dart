@@ -17,9 +17,11 @@ const lineaRoja =
 const lineaAmarilla =
     '{"hum":70.00,"inc":1.10,"dis":30.12,"dhum":16.00,"dinc":0.40,"ddis":0.00,"a":1,"inc_ok":true,"hum_raw":420,"dis_raw":513}';
 
-String lineaConfig({int seco = 800, int mojado = 350, double humAm = 15, double humRo = 25}) =>
+String lineaConfig(
+        {int seco = 800, int mojado = 350, double humAm = 15, double humRo = 25, Buzzer? buzzer}) =>
     '{"cfg":1,"hum_seco":$seco,"hum_mojado":$mojado,"hum_am":${humAm.toStringAsFixed(2)},'
-    '"hum_ro":${humRo.toStringAsFixed(2)},"inc_am":2.50,"inc_ro":5.00,"dis_am":3.00,"dis_ro":6.00}';
+    '"hum_ro":${humRo.toStringAsFixed(2)},"inc_am":2.50,"inc_ro":5.00,"dis_am":3.00,"dis_ro":6.00'
+    '${buzzer == null ? '' : ',"buz_hz":${buzzer.hz},"buz_ms":${buzzer.ms}'}}';
 
 // Responde como el firmware nuevo; con responder = false imita un comando perdido
 class EnlaceFalso implements Enlace {
@@ -29,6 +31,10 @@ class EnlaceFalso implements Enlace {
   bool responder = true;
   bool cerrado = false;
   double humAm = 15, humRo = 25;
+  Buzzer? buzzer = const Buzzer(1200, 120);
+
+  String _config({int seco = 800}) =>
+      lineaConfig(seco: seco, humAm: humAm, humRo: humRo, buzzer: buzzer);
 
   @override
   Stream<String> get lineas => lineasCtl.stream;
@@ -48,10 +54,18 @@ class EnlaceFalso implements Enlace {
       case 'r':
         _decir('>> Linea base reiniciada');
       case 'cfg':
-        _decir(lineaConfig(humAm: humAm, humRo: humRo));
+        _decir(_config());
       case 'cal':
         _decir('>> Calibracion guardada');
-        _decir(lineaConfig(seco: 812, humAm: humAm, humRo: humRo));
+        _decir(_config(seco: 812));
+      case 'buz':
+        if (p[1] == 'prueba') {
+          _decir('>> Probando buzzer');
+        } else {
+          buzzer = Buzzer(int.parse(p[1]), int.parse(p[2]));
+          _decir('>> Buzzer guardado');
+          _decir(_config());
+        }
       case 'umb':
         final am = double.parse(p[2]), ro = double.parse(p[3]);
         if (ro <= am) {
@@ -60,7 +74,7 @@ class EnlaceFalso implements Enlace {
           humAm = am;
           humRo = ro;
           _decir('>> Limites guardados');
-          _decir(lineaConfig(humAm: humAm, humRo: humRo));
+          _decir(_config());
         }
     }
   }
@@ -109,6 +123,13 @@ void main() {
       expect(c.limitesDe('inc').amarillo, 2.5);
       expect(c.limitesDe('inc').rojo, 5);
       expect(Configuracion.desdeLinea(lineaNormal), isNull);
+      expect(c.buzzer, isNull);
+    });
+
+    test('lee el buzzer de la línea de ajustes', () {
+      final c = Configuracion.desdeLinea(lineaConfig(buzzer: const Buzzer(2500, 80)))!;
+      expect(c.buzzer, const Buzzer(2500, 80));
+      expect(Configuracion.desdeLinea(lineaConfig(buzzer: const Buzzer(0, 120)))!.buzzer!.silenciado, true);
     });
   });
 
@@ -309,6 +330,29 @@ void main() {
       m.dispose();
     });
 
+    testWidgets('cambia el buzzer y lo anota en la bitácora', (t) async {
+      crear();
+      await conectar(t);
+      await m.pedirConfig();
+      final r = await m.cambiarBuzzer(const Buzzer(2500, 80));
+      expect(r.ok, true);
+      expect(enlaces.last.enviados.last, 'buz 2500 80\n');
+      expect(m.config!.buzzer, const Buzzer(2500, 80));
+      expect(m.eventos.last.texto, 'Buzzer: 1200 Hz, 120 ms → 2500 Hz, 80 ms');
+      m.dispose();
+    });
+
+    testWidgets('probar el buzzer no cambia el ajuste', (t) async {
+      crear();
+      await conectar(t);
+      await m.pedirConfig();
+      final r = await m.probarBuzzer(const Buzzer(3000, 100));
+      expect(r.ok, true);
+      expect(enlaces.last.enviados.last, 'buz prueba 3000 100\n');
+      expect(m.config!.buzzer, const Buzzer(1200, 120));
+      m.dispose();
+    });
+
     testWidgets('la gráfica guarda solo los últimos 3 minutos', (t) async {
       crear();
       await conectar(t);
@@ -361,6 +405,17 @@ void main() {
     final ultima = nuevas.map(Lectura.desdeLinea).whereType<Lectura>().last;
     expect(ultima.dHumedad.abs(), lessThan(3));
 
+    await sim.enviar('buz 2500 80\n');
+    await t.pump(const Duration(milliseconds: 300));
+    expect(lineas.map(Configuracion.desdeLinea).whereType<Configuracion>().last.buzzer,
+        const Buzzer(2500, 80));
+    await sim.enviar('buz prueba 3000 100\n');
+    await t.pump(const Duration(milliseconds: 300));
+    expect(lineas.last, '>> Probando buzzer');
+    await sim.enviar('buz 100 80\n');
+    await t.pump(const Duration(milliseconds: 300));
+    expect(lineas.last, startsWith('>> Error'));
+
     sub.cancel();
     sim.cerrar();
     await t.pump();
@@ -394,11 +449,19 @@ void main() {
     expect(find.text('DESPLAZAMIENTO'), findsNothing);
     expect(find.text('Desplaz.'), findsNothing);
 
-    await t.tap(find.byTooltip('Calibración y límites'));
+    await t.tap(find.byTooltip('Ajustes'));
     await t.pumpAndSettle();
     expect(find.text('Calibración del sensor de humedad'), findsOneWidget);
     expect(find.text('800'), findsOneWidget);
     expect(find.text('350'), findsOneWidget);
+    await t.dragUntilVisible(find.text('Probar'), find.byType(ListView).last, const Offset(0, -300));
+    expect(find.text('Buzzer (alarma local)'), findsOneWidget);
+    expect(find.text('1200 Hz'), findsOneWidget);
+    await t.ensureVisible(find.text('Probar'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Probar'));
+    await t.pumpAndSettle();
+    expect(enlace.enviados.last, 'buz prueba 1200 120\n');
     await t.pageBack();
     await t.pumpAndSettle();
 

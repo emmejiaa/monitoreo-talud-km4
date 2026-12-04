@@ -48,6 +48,8 @@ El extensómetro también es opcional. Un pin analógico sin nada conectado no l
 
 El buzzer es la alarma local y no suena de forma continua: da un pitido corto al pasar a amarilla, tres al pasar a roja y uno cada 10 s mientras siga en roja. Si una lectura oscila en el borde de un límite, no repite el aviso antes de 10 s, y al reiniciar la línea base se calla.
 
+El tono y la duración del pitido se ajustan desde el dashboard o la app, con un botón para probarlo antes de guardar. Un tono más alto suena más fuerte, hasta unos 2500 Hz en un buzzer pasivo; también se puede silenciar. De fábrica: 1200 Hz y 120 ms.
+
 El prototipo final trabaja solo con humedad e inclinación: el dashboard y la app no muestran el desplazamiento ni sus límites. El firmware lo sigue soportando por si se vuelve a conectar un extensómetro.
 
 ## Firmware
@@ -73,6 +75,8 @@ Comandos, uno por línea, por USB o por Bluetooth:
 | `cal seco` / `cal mojado` | Toma la lectura actual del sensor de humedad como seco o mojado |
 | `cal <seco> <mojado>` | Fija la calibración a mano (0–1023) |
 | `umb hum\|inc\|dis <amarilla> <roja>` | Cambia los límites de un sensor |
+| `buz <hz> <ms>` | Tono (200–5000 Hz, o 0 para silenciar) y duración (30–500 ms) del pitido |
+| `buz prueba [<hz> <ms>]` | Pita una vez sin guardar; sin números usa el tono guardado |
 | `fabrica` | Vuelve a los valores de fábrica |
 
 ## Dashboard (laptop)
@@ -87,7 +91,7 @@ Tiene lo mismo que la app:
 
 - estado, sensores y gráfica de los últimos 3 minutos con las franjas de alerta;
 - sonido en las alertas;
-- calibración del sensor de humedad y cambio de límites;
+- calibración del sensor de humedad, cambio de límites y ajuste del buzzer;
 - bitácora de eventos.
 
 Si se pierde la conexión, se reconecta solo; con "Desconectar" se puede cambiar de modo sin recargar la página.
@@ -97,7 +101,7 @@ Si se pierde la conexión, se reconecta solo; con "Desconectar" se puede cambiar
 - Se conecta al HC-05 (hay que emparejarlo antes en Ajustes → Bluetooth, PIN 1234 o 0000) y se reconecta sola si se pierde la señal.
 - Muestra el estado, los tres sensores y una gráfica de los últimos 3 minutos.
 - Las alertas suenan y la roja además vibra.
-- Tiene una bitácora de eventos y una pantalla para calibrar el sensor de humedad y cambiar los límites.
+- Tiene una bitácora de eventos y una pantalla de ajustes para calibrar el sensor de humedad, cambiar los límites y ajustar el buzzer.
 - También funciona con módulos **Bluetooth LE** que se venden como HC-05 (HM-10, AT-09, JDY, HC-08 o con servicio UART de Nordic): si Android marca el módulo como Bluetooth LE, la app se conecta por BLE. El modo Bluetooth del dashboard solo sirve con el HC-05 clásico.
 - Incluye un **modo simulado** para probarla sin Arduino.
 - No funciona en iPhone, porque iOS no permite Bluetooth clásico.

@@ -117,6 +117,13 @@
     .cab-limites { display: grid; grid-template-columns: 1fr 92px 92px; gap: 8px; font-size: 11px; color: #6B7780; margin-top: 6px; }
     .error-campo { color: #B23A3A; font-size: 12px; margin-top: 4px; }
     .acciones-ajustes { margin-top: 14px; }
+    .check { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+    .deslizador { margin-top: 10px; }
+    .deslizador .fila { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; }
+    .deslizador .fila b { color: #1F4F70; font-variant-numeric: tabular-nums; }
+    .deslizador input { width: 100%; margin: 6px 0 0; accent-color: #1F4F70; }
+    .fila-buz { display: flex; gap: 10px; margin-top: 12px; }
+    .fila-buz .boton { flex: 1; padding: 10px 14px; font-size: 14px; }
     .acciones-ajustes .enlace { display: block; margin: 8px auto 0; }
 
     .bitacora { list-style: none; margin: 10px 0 0; padding: 0; max-height: 360px; overflow-y: auto; }
@@ -192,7 +199,7 @@
   <div class="paneles">
     <section class="panel">
       <div class="panel-cab">
-        <h2>Calibración y límites</h2>
+        <h2>Ajustes</h2>
       </div>
       <div class="nota" id="notaAjustes">Conecte el Arduino para ver y cambiar los ajustes.</div>
 
@@ -217,6 +224,24 @@
       <div id="limites"></div>
       <div class="acciones-ajustes">
         <button class="boton" id="btnGuardar" onclick="guardarLimites()" disabled>Guardar límites</button>
+      </div>
+
+      <h3>Buzzer (alarma local)</h3>
+      <p class="sub" id="buzNota"></p>
+      <label class="check"><input type="checkbox" id="buzSilencio" onchange="editarBuzzer()" disabled> Silenciar el buzzer</label>
+      <div class="deslizador">
+        <div class="fila"><span>Tono</span><b id="buzHzTxt">-- Hz</b></div>
+        <input type="range" id="buzHz" min="200" max="5000" step="100" value="1200" oninput="editarBuzzer()" disabled>
+      </div>
+      <div class="deslizador">
+        <div class="fila"><span>Duración de cada pitido</span><b id="buzMsTxt">-- ms</b></div>
+        <input type="range" id="buzMs" min="30" max="500" step="10" value="120" oninput="editarBuzzer()" disabled>
+      </div>
+      <div class="fila-buz">
+        <button class="boton sec" id="btnProbarBuz" onclick="probarBuzzer()" disabled>Probar</button>
+        <button class="boton" id="btnGuardarBuz" onclick="guardarBuzzer()" disabled>Guardar buzzer</button>
+      </div>
+      <div class="acciones-ajustes">
         <button class="enlace peligro" id="btnFabrica" onclick="restaurarFabrica()" disabled>Restaurar valores de fábrica</button>
       </div>
     </section>
@@ -244,7 +269,7 @@
   ];
   const SPP = '00001101-0000-1000-8000-00805f9b34fb';
   const NOMBRE = { usb: 'USB', bt: 'Bluetooth', sim: 'simulador' };
-  const FABRICA = { humSeco: 800, humMojado: 350, hum: [15, 25], inc: [2.5, 5] };
+  const FABRICA = { humSeco: 800, humMojado: 350, hum: [15, 25], inc: [2.5, 5], buz: [1200, 120] };
   const SENSORES = [
     { clave: 'hum', nombre: 'Humedad (cuánto sube)', unidad: '%', maximo: 100 },
     { clave: 'inc', nombre: 'Inclinación', unidad: '°', maximo: 45 },
@@ -427,6 +452,8 @@
       return {
         humSeco: c.hum_seco, humMojado: c.hum_mojado,
         hum: [c.hum_am, c.hum_ro], inc: [c.inc_am, c.inc_ro],
+        // null si el firmware es anterior al ajuste del buzzer
+        buz: typeof c.buz_hz === 'number' && typeof c.buz_ms === 'number' ? [c.buz_hz, c.buz_ms] : null,
       };
     } catch (e) {
       return null;
@@ -504,7 +531,12 @@
         registrar('ajuste', `Límites de ${nombre}: ${corto(a[k][0])}/${corto(a[k][1])} → ${corto(b[k][0])}/${corto(b[k][1])} ${u}`);
       }
     }
+    if (a.buz && b.buz && (a.buz[0] !== b.buz[0] || a.buz[1] !== b.buz[1])) {
+      registrar('ajuste', `Buzzer: ${textoBuzzer(a.buz)} → ${textoBuzzer(b.buz)}`);
+    }
   }
+
+  const textoBuzzer = ([hz, ms]) => (hz === 0 ? 'silenciado' : `${hz} Hz, ${ms} ms`);
 
   function pintarBitacora() {
     const ul = $('bitacora');
@@ -629,8 +661,9 @@
 
   window.addEventListener('resize', dibujarGrafica);
 
-  // ---------- Calibración y límites ----------
+  // ---------- Ajustes: calibración, límites y buzzer ----------
   const editado = { hum: false, inc: false };
+  let buzEditado = false;
 
   function construirLimites() {
     const cont = $('limites');
@@ -682,6 +715,55 @@
     }
     $('btnReset').disabled = !conectado || ocupado;
     pintarCrudo();
+    pintarBuzzer();
+  }
+
+  function pintarBuzzer() {
+    const soportado = !!(config && config.buz);
+    if (soportado && !buzEditado) {
+      $('buzSilencio').checked = config.buz[0] === 0;
+      if (config.buz[0] > 0) $('buzHz').value = config.buz[0];
+      $('buzMs').value = config.buz[1];
+    }
+    const silencio = $('buzSilencio').checked;
+    $('buzHzTxt').textContent = soportado ? $('buzHz').value + ' Hz' : '-- Hz';
+    $('buzMsTxt').textContent = soportado ? $('buzMs').value + ' ms' : '-- ms';
+    $('buzSilencio').disabled = !soportado;
+    $('buzHz').disabled = $('buzMs').disabled = !soportado || silencio;
+    const habil = estado === 'conectado' && soportado && !ocupado;
+    $('btnProbarBuz').disabled = !habil || silencio;
+    $('btnGuardarBuz').disabled = !habil;
+    $('buzNota').textContent = config && !soportado
+      ? 'El Arduino tiene un firmware sin este ajuste. Cargue el firmware nuevo.'
+      : 'Un tono más alto suena más fuerte, hasta unos 2500 Hz. Pruébelo antes de guardar.';
+  }
+
+  function editarBuzzer() {
+    buzEditado = true;
+    pintarBuzzer();
+  }
+
+  const buzzerElegido = () => [$('buzSilencio').checked ? 0 : Number($('buzHz').value), Number($('buzMs').value)];
+
+  // Pita una vez en el Arduino con ese tono, sin guardarlo
+  function probarBuzzer() {
+    const [hz, ms] = buzzerElegido();
+    return ejecutar(async () => {
+      const r = await pedir(`buz prueba ${hz} ${ms}`, (l) => l.startsWith('>> Error') || l.includes('Probando buzzer'));
+      if (!r) aviso('El Arduino no respondió. Revise que tenga el firmware nuevo e intente otra vez.', true);
+      else if (r.startsWith('>> Error')) aviso(r.replace('>> Error:', '').trim(), true);
+    });
+  }
+
+  function guardarBuzzer() {
+    if (!config || !config.buz) return;
+    const [hz, ms] = buzzerElegido();
+    if (hz === config.buz[0] && ms === config.buz[1]) { aviso('No hay cambios para guardar'); return; }
+    return ejecutar(async () => {
+      const ok = await ajuste(`buz ${hz} ${ms}`, (c) => !!c.buz && c.buz[0] === hz && c.buz[1] === ms,
+        hz === 0 ? 'Buzzer silenciado' : 'Buzzer guardado');
+      if (ok) buzEditado = false;
+    });
   }
 
   async function ejecutar(accion) {
@@ -785,12 +867,13 @@
   }
 
   function restaurarFabrica() {
-    if (!confirm('Restaurar valores de fábrica: la calibración vuelve a seco 800 / mojado 350 y los límites a ' +
-      'humedad 15/25 % e inclinación 2,5/5°. ¿Continuar?')) return;
+    if (!confirm('Restaurar valores de fábrica: la calibración vuelve a seco 800 / mojado 350, los límites a ' +
+      'humedad 15/25 % e inclinación 2,5/5° y el buzzer a 1200 Hz. ¿Continuar?')) return;
     for (const s of SENSORES) {
       editado[s.clave] = false;
       $('err_' + s.clave).hidden = true;
     }
+    buzEditado = false;
     return ejecutar(() => ajuste('fabrica',
       (c) => c.humSeco === FABRICA.humSeco && c.humMojado === FABRICA.humMojado &&
         Math.abs(c.hum[0] - FABRICA.hum[0]) < 0.006 && Math.abs(c.hum[1] - FABRICA.hum[1]) < 0.006,
@@ -1002,7 +1085,7 @@
   // humedad sube como en una lluvia (normal → amarilla → roja) y luego baja
   function crearSimulador() {
     const s = {
-      seco: 800, mojado: 350, lim: { hum: [15, 25], inc: [2.5, 5], dis: [3, 6] },
+      seco: 800, mojado: 350, lim: { hum: [15, 25], inc: [2.5, 5], dis: [3, 6] }, buz: [1200, 120],
       segundos: 0, crudoHum: 557, actual: [54, 1.2], base: [54, 1.2],
       timers: [],
     };
@@ -1026,8 +1109,20 @@
     const cfg = () => JSON.stringify({
       cfg: 1, hum_seco: s.seco, hum_mojado: s.mojado,
       hum_am: s.lim.hum[0], hum_ro: s.lim.hum[1], inc_am: s.lim.inc[0], inc_ro: s.lim.inc[1],
-      dis_am: s.lim.dis[0], dis_ro: s.lim.dis[1],
+      dis_am: s.lim.dis[0], dis_ro: s.lim.dis[1], buz_hz: s.buz[0], buz_ms: s.buz[1],
     });
+    // En modo simulado la prueba del buzzer suena en la laptop
+    const pitido = (hz, ms) => {
+      if (!audioCtx || hz === 0) return;
+      const osc = audioCtx.createOscillator(), gan = audioCtx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = hz;
+      gan.gain.value = 0.05;
+      osc.connect(gan);
+      gan.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + ms / 1000);
+    };
     const reiniciarBase = () => { s.baseCrudoHum = s.crudoHum; s.base = s.actual.slice(); };
     const enviarLectura = () => {
       s.segundos++;
@@ -1057,7 +1152,7 @@
         if (p[0] === 'r') { reiniciarBase(); decir('>> Linea base reiniciada'); }
         else if (p[0] === 'cfg') decir(cfg());
         else if (p[0] === 'fabrica') {
-          s.seco = 800; s.mojado = 350; s.lim = { hum: [15, 25], inc: [2.5, 5], dis: [3, 6] };
+          s.seco = 800; s.mojado = 350; s.lim = { hum: [15, 25], inc: [2.5, 5], dis: [3, 6] }; s.buz = [1200, 120];
           decir('>> Valores de fabrica restaurados'); decir(cfg());
         } else if (p[0] === 'cal' && (p[1] === 'seco' || p[1] === 'mojado') && p.length === 2) {
           const seco = p[1] === 'seco' ? s.crudoHum : s.seco, mojado = p[1] === 'mojado' ? s.crudoHum : s.mojado;
@@ -1070,6 +1165,19 @@
           if (!(am > 0 && ro > am && ro <= max)) { decir('>> Error: limites fuera de rango (0 < amarilla < roja)'); continue; }
           s.lim[p[1]] = [am, ro];
           decir('>> Limites guardados'); decir(cfg());
+        } else if (p[0] === 'buz') {
+          const prueba = p[1] === 'prueba';
+          const nums = p.slice(prueba ? 2 : 1).map(Number);
+          const [hz, ms] = prueba && !nums.length ? s.buz : nums;
+          if ((nums.length && nums.length !== 2) || !Number.isInteger(hz) || !Number.isInteger(ms)) {
+            decir('>> Error: use buz <hz> <ms> o buz prueba'); continue;
+          }
+          if (!((hz === 0 || (hz >= 200 && hz <= 5000)) && ms >= 30 && ms <= 500)) {
+            decir('>> Error: tono 0 o 200-5000 Hz y duracion 30-500 ms'); continue;
+          }
+          if (prueba) { decir('>> Probando buzzer'); pitido(hz, ms); continue; }
+          s.buz = [hz, ms];
+          decir('>> Buzzer guardado'); decir(cfg());
         } else decir('>> Error: comando no reconocido');
       }
     };

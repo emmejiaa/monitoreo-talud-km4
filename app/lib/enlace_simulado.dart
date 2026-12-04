@@ -25,6 +25,7 @@ class EnlaceSimulado implements Enlace {
   int _segundos = 0;
 
   int _seco = 800, _mojado = 350;
+  int _buzHz = 1200, _buzMs = 120;
   final _limites = <String, List<double>>{
     'hum': [15, 25],
     'inc': [2.5, 5],
@@ -90,7 +91,7 @@ class EnlaceSimulado implements Enlace {
     return '{"cfg":1,"hum_seco":$_seco,"hum_mojado":$_mojado,'
         '"hum_am":${f(h[0])},"hum_ro":${f(h[1])},'
         '"inc_am":${f(i[0])},"inc_ro":${f(i[1])},'
-        '"dis_am":${f(d[0])},"dis_ro":${f(d[1])}}';
+        '"dis_am":${f(d[0])},"dis_ro":${f(d[1])},"buz_hz":$_buzHz,"buz_ms":$_buzMs}';
   }
 
   void _responder(List<String> lineas) {
@@ -125,6 +126,8 @@ class EnlaceSimulado implements Enlace {
       case 'fabrica':
         _seco = 800;
         _mojado = 350;
+        _buzHz = 1200;
+        _buzMs = 120;
         _limites
           ..['hum'] = [15, 25]
           ..['inc'] = [2.5, 5]
@@ -157,6 +160,20 @@ class EnlaceSimulado implements Enlace {
         }
         _limites[p[1]] = [am, ro];
         return ['>> Limites guardados', _config()];
+      case 'buz':
+        final prueba = p.length > 1 && p[1] == 'prueba';
+        final nums = p.sublist(prueba ? 2 : 1);
+        if (prueba && nums.isEmpty) return ['>> Probando buzzer'];
+        final hz = nums.length == 2 ? int.tryParse(nums[0]) : null;
+        final ms = nums.length == 2 ? int.tryParse(nums[1]) : null;
+        if (hz == null || ms == null) return ['>> Error: use buz <hz> <ms> o buz prueba'];
+        if (!(hz == 0 || (hz >= 200 && hz <= 5000)) || ms < 30 || ms > 500) {
+          return ['>> Error: tono 0 o 200-5000 Hz y duracion 30-500 ms'];
+        }
+        if (prueba) return ['>> Probando buzzer'];
+        _buzHz = hz;
+        _buzMs = ms;
+        return ['>> Buzzer guardado', _config()];
       default:
         return ['>> Error: comando no reconocido'];
     }

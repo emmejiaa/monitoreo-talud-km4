@@ -8,7 +8,7 @@ import 'lectura.dart';
 
 enum Vista { conectando, reconectando, esperando, sinDatos, normal, amarilla, roja }
 
-enum Tarea { reinicio, calibracion, limites, fabrica }
+enum Tarea { reinicio, calibracion, limites, buzzer, fabrica }
 
 class Resultado {
   const Resultado(this.ok, this.mensaje);
@@ -213,6 +213,10 @@ class Monitor extends ChangeNotifier {
         _registrar(TipoEvento.ajuste, 'Límites de $nombre: ${f(a)} → ${f(d)} $unidad');
       }
     }
+    final ba = antes.buzzer, bd = despues.buzzer;
+    if (ba != null && bd != null && ba != bd) {
+      _registrar(TipoEvento.ajuste, 'Buzzer: $ba → $bd');
+    }
   }
 
   static String _corto(double v) =>
@@ -392,6 +396,25 @@ class Monitor extends ChangeNotifier {
         (c) => c.limitesDe(sensor).igualA(amarillo, rojo),
         'Límites guardados',
       );
+
+  Future<Resultado> cambiarBuzzer(Buzzer b) => _ajuste(
+        Tarea.buzzer,
+        'buz ${b.hz} ${b.ms}',
+        (c) => c.buzzer == b,
+        b.silenciado ? 'Buzzer silenciado' : 'Buzzer guardado',
+      );
+
+  // Pita una vez con ese tono, sin guardarlo
+  Future<Resultado> probarBuzzer(Buzzer b) => _ejecutar(Tarea.buzzer, () async {
+        final r = await _pedir('buz prueba ${b.hz} ${b.ms}',
+            (l) => _esError(l) || l.contains('Probando buzzer'));
+        if (r == null) {
+          return const Resultado(false,
+              'El Arduino no respondió. Revise que tenga el firmware nuevo e intente otra vez.');
+        }
+        if (_esError(r)) return Resultado(false, _textoError(r));
+        return const Resultado(true, 'Sonó en el Arduino');
+      });
 
   Future<Resultado> restaurarFabrica() => _ajuste(
         Tarea.fabrica,
